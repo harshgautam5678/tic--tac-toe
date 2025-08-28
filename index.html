@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="style.css">
+  <title>N-Player Tic-Tac-Toe — Basic</title>
+  <style>
+    :root{--gap:6px}
+    body{font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif;margin:20px;background:#f6f8fb;color:#111}
+    h1{font-size:20px;margin:0 0 8px}
+    .controls{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+    input[type=number]{width:80px;padding:6px;border-radius:6px;border:1px solid #cbd5e1}
+    button{padding:8px 12px;border-radius:8px;border:none;background:#2563eb;color:white;cursor:pointer}
+    button.secondary{background:#64748b}
+    .board{display:grid;gap:var(--gap);background:transparent;margin-top:12px}
+    .cell{aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;background:white;border-radius:8px;box-shadow:0 1px 0 rgba(0,0,0,0.05);font-size:20px;cursor:pointer;user-select:none}
+    .cell.disabled{cursor:not-allowed;opacity:0.7}
+    .meta{margin-top:12px}
+    .players{display:flex;flex-wrap:wrap;gap:8px}
+    .player{padding:6px 8px;border-radius:8px;background:#fff;box-shadow:0 1px 0 rgba(0,0,0,0.04)}
+    .winner{background:linear-gradient(90deg,#fef3c7,#fed7aa)}
+    small{color:#475569}
+    footer{margin-top:18px;font-size:13px;color:#475569}
+  </style>
+</head>
+<body>
+  <h1>N‑Player Tic‑Tac‑Toe </h1>
+  <div class="controls">
+    <label>Players: <input id="playersCount" type="number" min="2" value="2"></label>
+    <label>Board size: <input id="boardSize" type="number" min="3" value="3"></label>
+    <label>Win length (k): <input id="winLen" type="number" min="3" value="3"></label>
+    <button id="newBtn">Start / Restart</button>
+    <button id="autoBtn" class="secondary">Auto-suggest size</button>
+  </div>
+
+  <div class="meta">
+    <div>Turn: <strong id="turnDisplay">—</strong></div>
+    <div class="players" id="playersList"></div>
+  </div>
+
+  <div id="boardContainer"></div>
+
+  <footer>
+    Tip: set players and optionally board size / win length. Click a cell to place current player's symbol. The game cycles through players in order.
+  </footer>
+
+<script>
+const SYMBOLS = ['X','O','▲','■','★','●','◐','✦','✶','♢','⌖','☯','☀','☂','☘'];
+
+let state = {
+  boardSize: 3,
+  winLen: 3,
+  players: [], // [{id:0, symbol:'X', name:'P1'}]
+  grid: [], // 2D array of -1 or playerId
+  turn: 0,
+  over: false
+};
+
+const playersCountInput = document.getElementById('playersCount');
+const boardSizeInput = document.getElementById('boardSize');
+const winLenInput = document.getElementById('winLen');
+const newBtn = document.getElementById('newBtn');
+const autoBtn = document.getElementById('autoBtn');
+const boardContainer = document.getElementById('boardContainer');
+const turnDisplay = document.getElementById('turnDisplay');
+const playersList = document.getElementById('playersList');
+
+function autoSuggest(n){
+  // lightweight heuristic: more players -> bigger board
+  // Keep board reasonably sized for small screens
+  const size = Math.max(3, Math.min(25, Math.ceil(n * 1.5) + 2));
+  const win = Math.min(Math.max(3, Math.floor(size/2)), 5);
+  return {size, win};
+}
+
+function makePlayers(n){
+  const players = [];
+  for(let i=0;i<n;i++){
+    players.push({id:i, symbol: SYMBOLS[i] || (i+1).toString(), name: `P${i+1}`} );
+  }
+  return players;
+}
+
+function init(){
+  const n = Math.max(2, Math.floor(Number(playersCountInput.value)||2));
+  let size = Math.max(3, Math.floor(Number(boardSizeInput.value)||3));
+  let win = Math.max(3, Math.floor(Number(winLenInput.value)||3));
+
+  // correct impossible situations
+  if(win > size) win = size;
+
+  state.boardSize = size;
+  state.winLen = win;
+  state.players = makePlayers(n);
+  state.grid = Array(size).fill(0).map(()=>Array(size).fill(-1));
+  state.turn = 0;
+  state.over = false;
+  renderPlayers();
+  renderBoard();
+}
+
+function renderPlayers(){
+  playersList.innerHTML = '';
+  state.players.forEach(p=>{
+    const el = document.createElement('div');
+    el.className = 'player';
+    el.id = 'player-'+p.id;
+    el.innerHTML = `<strong>${p.symbol}</strong> <small>${p.name}</small>`;
+    playersList.appendChild(el);
+  });
+  updateTurnDisplay();
+}
+
+function renderBoard(){
+  boardContainer.innerHTML = '';
+  const size = state.boardSize;
+  const gridWrap = document.createElement('div');
+  gridWrap.className = 'board';
+  gridWrap.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+  gridWrap.style.width = Math.min(640, size*60) + 'px';
+
+  for(let r=0;r<size;r++){
+    for(let c=0;c<size;c++){
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.r = r; cell.dataset.c = c;
+      cell.addEventListener('click', onCellClick);
+      const val = state.grid[r][c];
+      cell.textContent = val === -1 ? '' : state.players[val].symbol;
+      gridWrap.appendChild(cell);
+    }
+  }
+  boardContainer.appendChild(gridWrap);
+}
+
+function onCellClick(e){
+  if(state.over) return;
+  const r = Number(e.currentTarget.dataset.r);
+  const c = Number(e.currentTarget.dataset.c);
+  if(state.grid[r][c] !== -1) return; // occupied
+  const pid = state.turn;
+  state.grid[r][c] = pid;
+  e.currentTarget.textContent = state.players[pid].symbol;
+  e.currentTarget.classList.add('disabled');
+
+  // check win
+  const res = checkWin(r,c,pid);
+  if(res.win){
+    state.over = true;
+    announceWinner(pid, res.cells);
+    return;
+  }
+
+  // check draw
+  if(isBoardFull()){
+    state.over = true;
+    announceDraw();
+    return;
+  }
+
+  // next turn
+  state.turn = (state.turn + 1) % state.players.length;
+  updateTurnDisplay();
+}
+
+function isBoardFull(){
+  for(let r=0;r<state.boardSize;r++) for(let c=0;c<state.boardSize;c++) if(state.grid[r][c]===-1) return false;
+  return true;
+}
+
+function updateTurnDisplay(){
+  if(state.over){ turnDisplay.textContent = '—'; return }
+  const p = state.players[state.turn];
+  turnDisplay.textContent = `${p.name} (${p.symbol})`;
+  // highlight player box
+  state.players.forEach(pl=>{
+    const el = document.getElementById('player-'+pl.id);
+    if(el) el.classList.toggle('winner', pl.id===state.turn);
+  });
+}
+
+function announceWinner(pid, winningCells){
+  const p = state.players[pid];
+  turnDisplay.innerHTML = `${p.name} (${p.symbol}) wins!`;
+  // highlight winning cells
+  winningCells.forEach(([r,c])=>{
+    const sel = document.querySelector(`.cell[data-r='${r}'][data-c='${c}']`);
+    if(sel) sel.classList.add('winner');
+  });
+}
+
+function announceDraw(){
+  turnDisplay.textContent = 'Draw — no moves left';
+}
+
+// Check k-in-a-row using last move (r,c) for player pid.
+function checkWin(r,c,pid){
+  const K = state.winLen;
+  const N = state.boardSize;
+  const directions = [[1,0],[0,1],[1,1],[1,-1]]; // vertical, horizontal, diag, anti-diag
+
+  for(const [dr,dc] of directions){
+    const cells = [[r,c]];
+    // one direction
+    let rr=r+dr, cc=c+dc;
+    while(inBounds(rr,cc) && state.grid[rr][cc]===pid){ cells.push([rr,cc]); rr+=dr; cc+=dc; }
+    // opposite direction
+    rr=r-dr; cc=c-dc;
+    while(inBounds(rr,cc) && state.grid[rr][cc]===pid){ cells.unshift([rr,cc]); rr-=dr; cc-=dc; }
+
+    // sliding check: if consecutive run length >= K anywhere in this line
+    if(cells.length >= K){
+      // if longer than K, find a contiguous window of length K (but it's contiguous by construction)
+      return {win:true, cells: cells.slice(0, K)};
+    }
+  }
+  return {win:false};
+}
+
+function inBounds(r,c){
+  return r>=0 && c>=0 && r<state.boardSize && c<state.boardSize;
+}
+
+// wire up controls
+newBtn.addEventListener('click', ()=>{
+  init();
+});
+
+autoBtn.addEventListener('click', ()=>{
+  const n = Math.max(2, Math.floor(Number(playersCountInput.value)||2));
+  const sug = autoSuggest(n);
+  boardSizeInput.value = sug.size;
+  winLenInput.value = sug.win;
+});
+
+// start default
+init();
+</script>
+</body>
+</html>
